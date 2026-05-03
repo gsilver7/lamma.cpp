@@ -4,6 +4,8 @@
 #include "llama-graph.h"
 #include "llama-kv-cells.h"
 #include "llama-memory.h"
+#include "llama-kv-cache-ssd.h"
+
 
 #include <unordered_map>
 #include <vector>
@@ -209,6 +211,8 @@ public:
     void set_input_v_rot(ggml_tensor * dst) const;
 
 private:
+    llama_kv_ssd_offloader ssd_offloader;
+
     const llama_model & model;
     const llama_hparams & hparams;
 

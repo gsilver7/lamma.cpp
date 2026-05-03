@@ -324,6 +324,12 @@ llama_kv_cache::llama_kv_cache(
 
     const char * LLAMA_KV_CACHE_DEBUG = getenv("LLAMA_KV_CACHE_DEBUG");
     debug = LLAMA_KV_CACHE_DEBUG ? atoi(LLAMA_KV_CACHE_DEBUG) : 0;
+     const char * LLAMA_KV_SSD_DIR = getenv("LLAMA_KV_SSD_DIR");
+    if (LLAMA_KV_SSD_DIR) {
+        const char * LLAMA_KV_SSD_SLOTS = getenv("LLAMA_KV_SSD_SLOTS");
+        size_t max_slots = LLAMA_KV_SSD_SLOTS ? atoi(LLAMA_KV_SSD_SLOTS) : 16;
+        ssd_offloader.init(LLAMA_KV_SSD_DIR, max_slots);
+    }
 }
 
 void llama_kv_cache::clear(bool data) {
@@ -1844,6 +1850,14 @@ ggml_cgraph * llama_kv_cache::build_graph_shift(llm_graph_result * res, llama_co
 void llama_kv_cache::state_write(llama_io_write_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) const {
     GGML_UNUSED(flags);
 
+    // SSD: 이 시퀀스가 디스크에 있으면 로그만 남기고 진행
+    if (ssd_offloader.enabled && seq_id >= 0) {
+        if (ssd_offloader.is_on_disk(seq_id)) {
+            fprintf(stderr, "[kv-ssd] state_write: seq=%d is on disk\n", seq_id);
+        }
+    }
+
+
     io.write(&n_stream, sizeof(n_stream));
 
     for (uint32_t s = 0; s < n_stream; ++s) {
@@ -1928,6 +1942,10 @@ void llama_kv_cache::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama
                 seq_rm(seq_id, -1, -1);
             }
             throw std::runtime_error("failed to restore kv cache");
+        }
+        // SSD: 복원 완료 후 디스크 슬롯 정리
+        if (ssd_offloader.enabled && seq_id >= 0) {
+            ssd_offloader.remove_slot(seq_id);
         }
     }
 }
